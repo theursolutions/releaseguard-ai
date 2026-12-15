@@ -1,0 +1,3 @@
+# QA-Crew-Setup.cmd is downloaded on its own from GitHub, so it must keep its Windows line endings in the repository.
+*.cmd -text
+*.sh text eol=lf

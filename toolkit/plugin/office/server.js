@@ -31,8 +31,8 @@ function sameSecret(given, expected) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// startQaRunner is only for tests: it replaces the process that runs a QA test cycle.
-function createOfficeServer({ port, token, publicDir = PUBLIC_DIR, dataDir = null, onActivity = () => {}, startQaRunner, generatePrdCases }) {
+// startQaRunner, generatePrdCases and qaOptions are only for tests: they replace the processes QA starts.
+function createOfficeServer({ port, token, publicDir = PUBLIC_DIR, dataDir = null, onActivity = () => {}, startQaRunner, generatePrdCases, qaOptions = {} }) {
   const state = new OfficeState();
   const clients = new Set();
   // Only these Host headers are served, which blocks DNS-rebinding pages from reading the office.
@@ -106,6 +106,7 @@ function createOfficeServer({ port, token, publicDir = PUBLIC_DIR, dataDir = nul
     onActivity,
     ...(startQaRunner ? { startRunner: startQaRunner } : {}),
     ...(generatePrdCases ? { generatePrdCases } : {}),
+    ...qaOptions,
     officeEvent: (event) => {
       const clean = sanitizeEvent(event);
       if (clean) broadcast(state.apply(clean));

@@ -6,6 +6,7 @@ import { createLive } from './qa-live.js';
 import { createReport } from './qa-report.js';
 import { createPrd } from './qa-prd.js';
 import { createFeatures } from './qa-features.js';
+import { createAccount } from './qa-account.js';
 import { $, animate, motionOK, readPref, toast, writePref } from './qa-ui.js';
 
 const ACTIVE_STATUSES = new Set(['running', 'queued', 'starting']);
@@ -53,6 +54,7 @@ const live = createLive(ctx);
 const report = createReport(ctx);
 const prd = createPrd(ctx);
 const features = createFeatures(ctx);
+const account = createAccount(ctx);
 
 /** Run ids look like `<appId>-<yyyymmdd-hhmmss>-<4 random>`. */
 function appIdFromRun(runId) {
@@ -263,4 +265,5 @@ setup.renderApp();
 route();
 
 refreshApps().then(() => Promise.all([refreshCases(), refreshRuns()]));
+account.start();
 connectStream({ onEvent: onStreamEvent, onState: setConnection });

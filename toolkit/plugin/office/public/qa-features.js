@@ -2,7 +2,8 @@
 // or more PRDs. QA ticks the PRDs to test together and Claude Code writes deep test cases from every QA
 // perspective (functional, negative, boundary, roles, security, workflow, cross-PRD and more). QA reviews them
 // here and adds the ones to keep. Cases inferred beyond the PRDs, and cases needing test data or a manual step,
-// start unticked; cases already in the list can't be added twice.
+// start unticked; cases already in the list can't be added twice. A PRD can also be fetched from Confluence or Jira
+// (through the QA's own Atlassian connector) and checked for readiness, with questions for the PM to copy.
 import { enc } from './qa-api.js';
 import { $, closeDialog, confirmDialog, h, icon, openDialog, pill, plural, toast } from './qa-ui.js';
 
@@ -24,7 +25,8 @@ const CATEGORY_LABELS = {
 };
 const PRIORITY_TONES = { P1: 'fail', P2: 'warn', P3: 'neutral' };
 const NEEDS_LABELS = { data: 'Needs test data', manual: 'Manual step' };
-const KIND_LABELS = { confluence: 'Confluence', file: 'File', text: 'Pasted' };
+const KIND_LABELS = { confluence: 'Confluence', jira: 'Jira', file: 'File', text: 'Pasted' };
+const FETCH_HINT = 'Read through the Atlassian connector of your Claude account. It only reads; nothing is changed in Jira or Confluence.';
 
 const sizeOf = (chars) => (chars >= 1024 ? `${Math.round(chars / 1024)} KB` : `${chars} characters`);
 const isTicked = (item) => !item.exists && !item.needs && !item.inferred;
@@ -62,6 +64,11 @@ export function createFeatures(ctx) {
     prdTitle: $('feat-prd-title'),
     prdText: $('feat-prd-text'),
     prdFile: $('feat-prd-file'),
+    fetchSource: $('feat-fetch-source'),
+    fetchGo: $('feat-fetch-go'),
+    fetchSpinner: $('feat-fetch-spinner'),
+    fetchLabel: $('feat-fetch-label'),
+    fetchHint: $('feat-fetch-hint'),
     addGo: $('feat-add-go'),
     command: $('feat-command'),
     run: $('feat-run'),
@@ -90,6 +97,10 @@ export function createFeatures(ctx) {
   let filter = null; // a category, or null for all
   let pollTimer = null;
   let busy = false;
+  let fetching = null; // AbortController of the Confluence or Jira fetch in progress
+  let openCheck = null; // id of the PRD whose readiness check is shown
+  let report = null; // that check, from the server: { prdId, updatedAt, report, text }
+  let reportLoading = false;
 
   const current = () => features.find((item) => item.id === currentId) || null;
   const featureUrl = (featureId = currentId) => `/api/qa/apps/${enc(state.appId)}/features/${enc(featureId)}`;
@@ -129,7 +140,8 @@ export function createFeatures(ctx) {
     if (currentId && !current()) showView('list');
     renderBadge();
     if (els.dialog.open) await loadDraft();
-    if (features.some((item) => item.draft?.status === 'generating')) pollTimer = setTimeout(check, POLL_MS);
+    const working = (item) => item.draft?.status === 'generating' || item.prds.some((prd) => prd.check?.status === 'checking');
+    if (features.some(working)) pollTimer = setTimeout(check, POLL_MS);
   }
 
   /** Reads the open feature's draft and draws the dialog. */
@@ -177,6 +189,8 @@ export function createFeatures(ctx) {
 
   function showView(next, featureId = null) {
     view = next;
+    openCheck = null;
+    report = null;
     if (next === 'list') {
       currentId = null;
       draft = null;
@@ -285,7 +299,101 @@ export function createFeatures(ctx) {
     const remove = h('button', { type: 'button', class: 'btn btn-icon btn-ghost', 'aria-label': `Remove the PRD ${item.title}`, title: 'Remove this PRD' }, icon('trash'));
     remove.disabled = locked;
     remove.addEventListener('click', () => removePrd(feature, item));
-    return h('li', { class: 'prd-row' }, box, h('div', { class: 'prd-row-main' }, h('label', { for: id, class: 'prd-text' }, item.title), h('div', { class: 'case-meta' }, ...marks)), remove);
+    const main = h('div', { class: 'prd-row-main' }, h('label', { for: id, class: 'prd-text' }, item.title), h('div', { class: 'case-meta' }, ...marks), h('div', { class: 'feat-check-bar' }, ...checkControls(feature, item)));
+    if (openCheck === item.id) main.append(checkPanel(item));
+    return h('li', { class: 'prd-row' }, box, main, remove);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Readiness check of a PRD
+  // -------------------------------------------------------------------------------------------
+
+  function checkControls(feature, item) {
+    const check = item.check;
+    if (check?.status === 'checking') {
+      return [h('span', { class: 'feat-checking', role: 'status' }, h('span', { class: 'spinner spinner-sm', 'aria-hidden': 'true' }), 'Checking readiness… (1 to 3 minutes)')];
+    }
+    const controls = [];
+    if (check?.status === 'done') {
+      const open = openCheck === item.id;
+      const toggle = h(
+        'button',
+        { type: 'button', class: 'pill pill-button', dataset: { tone: check.ready ? 'pass' : 'warn' }, 'aria-expanded': String(open), title: open ? 'Hide the check' : 'Show the check' },
+        `Readiness ${check.score}/100 · ${check.ready ? 'ready' : 'not ready'}`,
+        icon('chevron', open ? 'feat-check-open' : ''),
+      );
+      toggle.addEventListener('click', () => toggleCheck(item));
+      controls.push(toggle);
+      if (check.stale) controls.push(pill('The text changed after this check', 'neutral'));
+      if (open && check.updatedAt !== report?.updatedAt) loadReport(item);
+    } else if (check?.status === 'failed') {
+      controls.push(pill('The check didn’t work', 'warn', { title: check.error || '' }));
+    }
+    const run = h('button', { type: 'button', class: 'btn btn-small btn-ghost btn-link', title: 'Score the PRD out of 100 and list the questions to ask the PM' }, check ? 'Check again' : 'Check readiness');
+    run.disabled = busy;
+    run.addEventListener('click', () => startCheck(feature, item));
+    controls.push(run);
+    if (check?.status === 'failed' && check.error) controls.push(h('span', { class: 'feat-check-error' }, check.error));
+    return controls;
+  }
+
+  async function toggleCheck(item) {
+    openCheck = openCheck === item.id ? null : item.id;
+    report = null;
+    render();
+  }
+
+  async function loadReport(item) {
+    if (reportLoading) return;
+    reportLoading = true;
+    const featureId = currentId;
+    try {
+      const view = await api('GET', `${featureUrl(featureId)}/prds/${enc(item.id)}/check`);
+      if (openCheck === item.id && currentId === featureId) {
+        report = view ? { prdId: item.id, ...view } : null;
+        if (!view) openCheck = null;
+      }
+    } catch (error) {
+      showError(error.message);
+      openCheck = null;
+    } finally {
+      reportLoading = false;
+    }
+    render();
+  }
+
+  function checkPanel(item) {
+    const result = report?.prdId === item.id ? report.report : null;
+    if (!result) return h('p', { class: 'feat-check-loading' }, 'Loading the check…');
+    const list = (title, items, tag = 'ul') => (items.length ? [h('h4', { class: 'feat-check-h' }, title), h(tag, { class: 'feat-check-list' }, ...items)] : []);
+    const copy = h('button', { type: 'button', class: 'btn btn-small btn-ghost' }, icon('copy'), 'Copy for the PM');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(report.text);
+        toast('Copied. Paste it into an email, a chat or a Jira comment.');
+      } catch {
+        toast('Could not copy. Select the text and copy it instead.', 'error');
+      }
+    });
+    return h(
+      'div',
+      { class: 'feat-check' },
+      h('div', { class: 'feat-check-head' }, h('p', { class: 'feat-check-summary' }, result.summary), copy),
+      h('table', { class: 'feat-check-areas' }, h('tbody', {}, ...result.areas.map((area) => h('tr', {}, h('th', { scope: 'row' }, area.label), h('td', { class: 'feat-check-points' }, `${area.points}/${area.max}`), h('td', {}, area.why))))),
+      ...list('Questions for the PM', result.questions.map((item) => h('li', {}, item.flow ? h('strong', {}, `${item.flow}: `) : null, item.question)), 'ol'),
+      ...list('Missing', result.missing.map((text) => h('li', {}, text))),
+      ...list('Contradictions', result.contradictions.map((text) => h('li', {}, text))),
+      ...list('Vague wording', result.vague.map((text) => h('li', {}, text))),
+    );
+  }
+
+  function startCheck(feature, item) {
+    act(async () => {
+      await api('POST', `${featureUrl(feature.id)}/prds/${enc(item.id)}/check`);
+      if (openCheck === item.id) report = null;
+      // The list now shows the PRD as being checked, which keeps the polling going until the check is done.
+      await check();
+    });
   }
 
   function renderReview(feature) {
@@ -475,7 +583,61 @@ export function createFeatures(ctx) {
     els.prdText.dataset.kind = 'file';
     showError('');
   });
-  els.prdText.addEventListener('input', () => delete els.prdText.dataset.kind);
+  // Typing in a file's text makes it pasted text; a fetched page keeps its link, so a newer version replaces it later.
+  els.prdText.addEventListener('input', () => {
+    if (els.prdText.dataset.kind === 'file' || !els.prdText.value.trim()) {
+      delete els.prdText.dataset.kind;
+      delete els.prdText.dataset.url;
+    }
+  });
+
+  function renderFetch() {
+    els.fetchSpinner.hidden = !fetching;
+    els.fetchLabel.textContent = fetching ? 'Stop' : 'Fetch';
+    els.fetchSource.disabled = Boolean(fetching);
+  }
+
+  /** Reads a Confluence page or Jira issue into the form, for QA to check before Add PRD. Pressing again stops it. */
+  async function fetchPrd() {
+    if (fetching) return fetching.abort();
+    const feature = current();
+    const source = els.fetchSource.value.trim();
+    if (!feature) return;
+    if (!source) {
+      showError('Paste the Confluence page link, or a Jira key like ZP-1234.');
+      return els.fetchSource.focus();
+    }
+    showError('');
+    const controller = new AbortController();
+    fetching = controller;
+    renderFetch();
+    els.fetchHint.textContent = 'Reading it through your Atlassian connector. This can take a minute or two…';
+    try {
+      const prd = await api('POST', `${featureUrl(feature.id)}/fetch-prd`, { source }, { signal: controller.signal });
+      if (currentId !== feature.id) return;
+      els.prdTitle.value = prd.title;
+      els.prdText.value = prd.text;
+      els.prdText.dataset.kind = prd.kind;
+      if (prd.url) els.prdText.dataset.url = prd.url;
+      else delete els.prdText.dataset.url;
+      els.fetchHint.textContent = `Fetched “${prd.title}”. Check the text below, then press Add PRD.`;
+      els.prdTitle.focus();
+    } catch (error) {
+      els.fetchHint.textContent = FETCH_HINT;
+      if (error?.name !== 'AbortError') showError(error.message);
+    } finally {
+      fetching = null;
+      renderFetch();
+    }
+  }
+
+  els.fetchGo.addEventListener('click', fetchPrd);
+  els.fetchSource.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    // Enter fetches; it must not submit the Add PRD form around it.
+    event.preventDefault();
+    fetchPrd();
+  });
 
   els.addForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -491,12 +653,17 @@ export function createFeatures(ctx) {
       return els.prdText.focus();
     }
     act(async () => {
-      const { prd, replaced } = await api('POST', `${featureUrl(feature.id)}/prds`, { title, text, kind: els.prdText.dataset.kind === 'file' ? 'file' : 'text' });
+      const kind = Object.hasOwn(KIND_LABELS, els.prdText.dataset.kind || '') ? els.prdText.dataset.kind : 'text';
+      const url = els.prdText.dataset.url || undefined;
+      const { prd, replaced } = await api('POST', `${featureUrl(feature.id)}/prds`, { title, text, kind, url });
       // A feature seen before keeps its ticks, plus the new PRD; one not seen yet starts with every PRD ticked.
       picked.get(feature.id)?.add(prd.id);
       els.prdTitle.value = '';
       els.prdText.value = '';
       delete els.prdText.dataset.kind;
+      delete els.prdText.dataset.url;
+      els.fetchSource.value = '';
+      els.fetchHint.textContent = FETCH_HINT;
       // The form stays open with the cursor in the title: a feature usually gets several PRDs in a row.
       toast(replaced ? `Updated “${prd.title}” with the new text.` : `Added “${prd.title}”.`);
       await check();

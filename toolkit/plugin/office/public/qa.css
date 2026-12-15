@@ -4677,6 +4677,7 @@ a.btn {
 }
 .prd-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin: 0;
   padding: 0;
@@ -4916,5 +4917,220 @@ a.btn {
 @media (prefers-reduced-motion: reduce) {
   .prd-banner[data-status='generating'] .prd-banner-icon {
     animation: none;
+  }
+}
+
+/* ===================== Claude account, updates ===================== */
+.acct-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.acct-chip > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acct-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.acct-chip[data-tone='pass'] .acct-dot {
+  background: var(--pass);
+}
+.acct-chip[data-tone='fail'] {
+  color: var(--fail);
+}
+.acct-chip[data-tone='fail'] .acct-dot {
+  background: var(--fail);
+}
+.claude-steps {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.claude-steps li + li {
+  margin-top: 6px;
+}
+.claude-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.claude-wait .spinner {
+  color: var(--progress);
+}
+.claude-link {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.claude-code {
+  margin-top: 14px;
+  font-size: 13.5px;
+}
+.claude-code summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.claude-code-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.claude-code-form .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ===================== PRD from Confluence or Jira, readiness check ===================== */
+.feat-fetch-row {
+  display: flex;
+  gap: 8px;
+}
+.feat-fetch-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.feat-fetch-row .btn {
+  gap: 8px;
+}
+.feat-fetch-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.feat-check-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.feat-checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--progress);
+  font-size: 13px;
+  font-weight: 600;
+}
+.feat-check-error {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.pill-button {
+  border: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pill-button .ic {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.15s ease;
+}
+.pill-button .feat-check-open {
+  transform: rotate(90deg);
+}
+.pill-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.feat-check {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13.5px;
+}
+.feat-check-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.feat-check-summary {
+  margin: 0;
+  font-weight: 600;
+}
+.feat-check-areas {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.feat-check-areas th,
+.feat-check-areas td {
+  padding: 5px 6px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.feat-check-areas th {
+  width: 38%;
+  font-weight: 600;
+}
+.feat-check-points {
+  width: 56px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.feat-check-h {
+  margin: 14px 0 4px;
+  font-size: 13.5px;
+}
+.feat-check-list {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+.feat-check-loading {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  /* The account chip and the updates button take a second row on a phone instead of widening the page. */
+  .qa-topbar,
+  .qa-topbar .topbar-actions {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .qa-topbar .topbar-actions {
+    justify-content: flex-end;
+    margin-left: auto;
+  }
+  .acct-chip {
+    max-width: 160px;
+  }
+  .feat-fetch-row,
+  .claude-code-form,
+  .feat-check-head {
+    flex-wrap: wrap;
+  }
+  .feat-fetch-row .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .feat-check-areas th {
+    width: auto;
   }
 }

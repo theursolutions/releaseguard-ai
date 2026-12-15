@@ -28,12 +28,15 @@ function plainError(status) {
   return `Something went wrong (HTTP ${status}). Please try again.`;
 }
 
-/** JSON request to the QA API. Throws ApiError with a plain-language message on failure. */
-export async function api(method, path, body) {
+/**
+ * JSON request to the QA API. Throws ApiError with a plain-language message on failure; with a signal, a stopped
+ * request throws the browser's AbortError instead.
+ */
+export async function api(method, path, body, { signal } = {}) {
   const write = method !== 'GET';
   const send = async (force) => {
     const headers = { Accept: 'application/json' };
-    const init = { method, headers, cache: 'no-store' };
+    const init = { method, headers, cache: 'no-store', signal };
     if (write) {
       headers['Content-Type'] = 'application/json';
       headers['X-Devcrew-Page'] = await token(force);
@@ -48,7 +51,7 @@ export async function api(method, path, body) {
     // The server hands out a new token each time it starts, so one stale-token retry is expected.
     if (write && response.status === 403) response = await send(true);
   } catch (error) {
-    if (error instanceof ApiError) throw error;
+    if (error instanceof ApiError || error?.name === 'AbortError') throw error;
     throw new ApiError('Can’t reach the devcrew server. Is it still running?', 0);
   }
 

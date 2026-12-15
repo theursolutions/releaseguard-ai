@@ -19,6 +19,10 @@ const { LEARN_MODELS } = require('./prepare');
 const prd = require('./lib/prd-cases');
 const features = require('./lib/features');
 const { generateCases } = require('./prd-import');
+const { fetchPrd } = require('./prd-fetch');
+const prdReview = require('./prd-review');
+const { createClaudeAccount } = require('./claude-account');
+const { createUpdates } = require('./updates');
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_EVENT_BYTES = 768 * 1024;
@@ -144,7 +148,21 @@ function spawnLoad(runId, env) {
   return spawn(process.execPath, [path.join(__dirname, 'load-runner.js'), runId], { env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true, detached: process.platform !== 'win32' });
 }
 
-function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () => {}, onActivity = () => {}, startRunner = spawnRunner, startLoad = spawnLoad, generatePrdCases = generateCases }) {
+function createQaRoutes({
+  port,
+  token,
+  send,
+  securityHeaders,
+  officeEvent = () => {},
+  onActivity = () => {},
+  startRunner = spawnRunner,
+  startLoad = spawnLoad,
+  generatePrdCases = generateCases,
+  fetchPrdText = fetchPrd,
+  reviewPrdText = prdReview.reviewPrd,
+  claudeAccount = createClaudeAccount(),
+  updates = createUpdates(),
+}) {
   const pageToken = crypto.randomBytes(24).toString('hex');
   const clients = new Set();
   let active = null;
@@ -152,6 +170,9 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
   const prdJobs = new Map();
   // Feature test cases being written by Claude Code, by "<app>/<feature>": one at a time per feature.
   const featureJobs = new Map();
+  // PRD readiness checks, by "<app>/<feature>/<prd>", and PRDs being fetched from Confluence or Jira, by "<app>/<feature>".
+  const checkJobs = new Map();
+  const fetchJobs = new Map();
   // What a page that connects mid-run needs to draw the current state. Frames are not kept: the next one
   // arrives within half a second.
   const live = { run: null, preps: new Map(), cases: new Map(), steps: new Map(), ends: new Map(), analyses: new Map(), loads: [] };
@@ -293,6 +314,18 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     killTree(job.child);
   }
 
+  /** Stops every readiness check and fetch of an app, a feature or one PRD (by key prefix). */
+  function stopPrdJobs(prefix) {
+    for (const jobs of [checkJobs, fetchJobs]) {
+      for (const [key, job] of [...jobs]) {
+        if (key !== prefix && !key.startsWith(`${prefix}/`)) continue;
+        job.discarded = true;
+        jobs.delete(key);
+        killTree(job.child);
+      }
+    }
+  }
+
   function featureDraft(appId, featureId) {
     const draft = features.readDraft(appId, featureId);
     // A draft still marked as being written, with nothing writing it, was cut off by an office restart.
@@ -302,13 +335,101 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     return draft;
   }
 
-  /** The app's features with their PRDs, and a short summary of each one's draft for the list. */
+  /** The app's features with their PRDs, and a short summary of each one's draft and PRD checks for the list. */
   function listFeatures(appId) {
     return features.listFeatures(appId).map((feature) => {
       const draft = featureDraft(appId, feature.id);
       const summary = draft && { status: draft.status, total: draft.cases.length, fresh: draft.cases.filter((item) => !item.exists).length, error: draft.error, updatedAt: draft.updatedAt };
-      return { ...feature, draft: summary || null };
+      const prds = feature.prds.map((item) => {
+        const check = prdCheck(appId, feature.id, item);
+        return { ...item, check: check && { status: check.status, score: check.report?.score ?? null, ready: check.report?.ready ?? null, error: check.error, stale: check.stale, updatedAt: check.updatedAt } };
+      });
+      return { ...feature, prds, draft: summary || null };
     });
+  }
+
+  // ---------- PRD readiness checks, and PRDs fetched from Confluence or Jira ----------
+
+  const checkJob = (appId, featureId, prdId) => `${appId}/${featureId}/${prdId}`;
+
+  /** The last check of a PRD; stale when the PRD's text changed after it. */
+  function prdCheck(appId, featureId, prd) {
+    let check = prdReview.readCheck(appId, featureId, prd.id);
+    if (!check) return null;
+    // A check still marked as running, with nothing running it, was cut off by an office restart.
+    if (check.status === 'checking' && !checkJobs.has(checkJob(appId, featureId, prd.id))) {
+      check = prdReview.writeCheck(appId, featureId, prd.id, { ...check, status: 'failed', error: 'The check was cut off because the office restarted. Check again.' });
+    }
+    return { ...check, stale: check.status === 'done' && check.prdUpdatedAt !== prd.updatedAt };
+  }
+
+  function checkView(appId, featureId, prdId) {
+    const { prd } = features.readPrd(appId, featureId, prdId);
+    const check = prdCheck(appId, featureId, prd);
+    if (!check) return null;
+    return { ...check, text: check.report ? prdReview.reportText(prd.title, check.report) : null };
+  }
+
+  /** Starts checking one PRD. The page polls the feature list until the check is done or failed. */
+  function startCheck(appId, featureId, prdId) {
+    const key = checkJob(appId, featureId, prdId);
+    const { prd, text } = features.readPrd(appId, featureId, prdId);
+    if (checkJobs.has(key)) throw new store.QaError(409, 'This PRD is already being checked. Wait for it.');
+    const job = { child: null, discarded: false };
+    checkJobs.set(key, job);
+    const started = prdReview.writeCheck(appId, featureId, prdId, { status: 'checking', prdUpdatedAt: prd.updatedAt, report: null, error: null, startedAt: new Date().toISOString() });
+    const save = (change) => {
+      if (job.discarded) return;
+      try {
+        // Only while the PRD still exists: a check never brings back a removed PRD's folder.
+        features.readPrd(appId, featureId, prdId);
+        prdReview.writeCheck(appId, featureId, prdId, { ...started, ...change });
+      } catch {
+        // The app, the feature or the PRD was removed meanwhile.
+      }
+    };
+    reviewPrdText({ title: prd.title, text, onChild: (child) => (job.child = child) })
+      .then((report) => save({ status: 'done', report }))
+      .catch((error) => save({ status: 'failed', error: String(error.message || 'The check failed.').slice(0, 300) }))
+      .finally(() => {
+        if (checkJobs.get(key) === job) checkJobs.delete(key);
+      });
+    return checkView(appId, featureId, prdId);
+  }
+
+  /**
+   * Reads a Confluence page or Jira issue through the QA's Atlassian connector and answers its text, for QA to
+   * check and add as a PRD. Leaving the page (the request closing) stops it.
+   */
+  async function fetchForFeature(appId, featureId, body, res) {
+    features.getFeature(appId, featureId);
+    const key = featureJob(appId, featureId);
+    if (fetchJobs.has(key)) throw new store.QaError(409, 'A PRD is already being fetched for this feature. Wait for it.');
+    const job = { child: null, discarded: false };
+    fetchJobs.set(key, job);
+    const stop = () => {
+      if (res.writableFinished) return;
+      job.discarded = true;
+      killTree(job.child);
+    };
+    res.on('close', stop);
+    try {
+      // Signed out, Claude Code loads no connectors at all: say what is really missing.
+      const account = await claudeAccount.status();
+      if (account.installed && !account.loggedIn) throw new store.QaError(401, 'Sign in with Claude first (top right of this page), then fetch again.');
+      if (job.discarded) throw new store.QaError(499, 'Stopped.');
+      return await fetchPrdText(body.source, { onChild: (child) => (job.child = child) });
+    } finally {
+      res.off('close', stop);
+      if (fetchJobs.get(key) === job) fetchJobs.delete(key);
+    }
+  }
+
+  /** Why an update must wait, or null: it restarts the server, which would cut off a test or Claude's work. */
+  function updateBlocker() {
+    if (active) return `A ${KIND_NAMES[active.kind] || 'test'} is running. Wait for it to finish, or stop it, then update.`;
+    if (prdJobs.size || featureJobs.size || checkJobs.size || fetchJobs.size) return 'Claude Code is still working on a PRD. Wait for it to finish, then update.';
+    return null;
   }
 
   /** Starts writing deep test cases from the chosen PRDs of a feature. The page polls the draft until it is ready or failed. */
@@ -362,6 +483,7 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
   function deleteFeature(appId, featureId) {
     features.getFeature(appId, featureId);
     stopFeatureJob(featureJob(appId, featureId));
+    stopPrdJobs(featureJob(appId, featureId));
     features.deleteFeature(appId, featureId);
     return { ok: true };
   }
@@ -560,12 +682,21 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
   const param = (value) => decodeURIComponent(value);
   const routes = [
     ['GET', /^\/api\/qa\/session$/, () => ({ pageToken })],
+    // The QA's own Claude account: signed in or not, and "Sign in with Claude" (Claude Code's own login).
+    ['GET', /^\/api\/qa\/claude$/, (match, body, url) => claudeAccount.status({ fresh: url.searchParams.get('fresh') === '1' })],
+    ['POST', /^\/api\/qa\/claude\/login$/, () => claudeAccount.startLogin()],
+    ['POST', /^\/api\/qa\/claude\/login\/code$/, (match, body) => claudeAccount.sendCode(body.code)],
+    ['DELETE', /^\/api\/qa\/claude\/login$/, () => claudeAccount.cancelLogin()],
+    // QA Crew installed by its setup: the installed version, and updates from GitHub.
+    ['GET', /^\/api\/qa\/updates$/, (match, body, url) => updates.info({ check: url.searchParams.get('check') === '1' })],
+    ['POST', /^\/api\/qa\/updates$/, () => updates.start({ busy: updateBlocker() })],
     ['GET', /^\/api\/qa\/apps$/, () => store.appOverview()],
     ['POST', /^\/api\/qa\/apps$/, (match, body) => store.saveApp(body)],
     ['DELETE', /^\/api\/qa\/apps\/([^/]+)$/, ([, app]) => {
       if (active?.appId === param(app)) throw new store.QaError(409, `Stop the running ${KIND_NAMES[active.kind] || 'test'} of this app first.`);
       store.deleteApp(param(app));
       for (const key of [...featureJobs.keys()]) if (key.startsWith(`${param(app)}/`)) stopFeatureJob(key);
+      stopPrdJobs(param(app));
       return { ok: true };
     }],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/accounts$/, ([, app], body) => store.addAccount(param(app), body)],
@@ -600,9 +731,15 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)$/, ([, app, id]) => deleteFeature(param(app), param(id))],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/prds$/, ([, app, id], body) => features.addPrd(param(app), param(id), body)],
     ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/prds\/([^/]+)$/, ([, app, id, prdId]) => {
+      stopPrdJobs(checkJob(param(app), param(id), param(prdId)));
       features.deletePrd(param(app), param(id), param(prdId));
       return { ok: true };
     }],
+    // A PRD from Confluence or Jira, read through the QA's own Atlassian connector; QA checks it before adding it.
+    ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/fetch-prd$/, ([, app, id], body, url, { res }) => fetchForFeature(param(app), param(id), body, res)],
+    // Readiness check of one PRD (score, questions for the PM). Nothing is posted anywhere.
+    ['GET', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/prds\/([^/]+)\/check$/, ([, app, id, prdId]) => checkView(param(app), param(id), param(prdId))],
+    ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/prds\/([^/]+)\/check$/, ([, app, id, prdId]) => startCheck(param(app), param(id), param(prdId))],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/generate$/, ([, app, id], body) => startFeatureGeneration(param(app), param(id), body)],
     ['GET', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/draft$/, ([, app, id]) => featureDraft(param(app), param(id))],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/draft\/accept$/, ([, app, id], body) => features.acceptDrafts(param(app), param(id), body)],
@@ -650,7 +787,7 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
         body = await readBody(req, MAX_BODY_BYTES);
       }
       onActivity();
-      const result = await route[2](pathname.match(route[1]), body, url);
+      const result = await route[2](pathname.match(route[1]), body, url, { req, res });
       return send(res, 200, result);
     } catch (error) {
       if (error instanceof store.QaError) return send(res, error.status, { error: error.message });
@@ -667,6 +804,7 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     activeRun: () => active?.runId || null,
     close() {
       for (const client of clients) client.end();
+      claudeAccount.close();
       if (active) {
         const { child } = active;
         finishActive('stopped', 'The office server stopped');

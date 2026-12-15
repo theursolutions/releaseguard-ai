@@ -318,7 +318,7 @@ function cleanPrdSource(input = {}) {
     if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw invalid('The PRD link must be an https:// address, for example the Confluence page link.');
     url = parsed.href.slice(0, 500);
   }
-  return { title, url, kind: ['confluence', 'file', 'text'].includes(input.kind) ? input.kind : 'text' };
+  return { title, url, kind: ['confluence', 'jira', 'file', 'text'].includes(input.kind) ? input.kind : 'text' };
 }
 
 /**

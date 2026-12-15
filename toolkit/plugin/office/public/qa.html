@@ -22,6 +22,9 @@
       <p class="conn" id="conn" role="status" data-state="connecting">
         <span class="conn-dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span>
       </p>
+      <span class="acct-chip" id="acct-chip" hidden><span class="acct-dot" aria-hidden="true"></span><span id="acct-text"></span></span>
+      <button type="button" class="btn btn-small btn-primary" id="acct-signin" hidden>Sign in with Claude</button>
+      <button type="button" class="btn btn-small btn-ghost" id="btn-updates" hidden>Check for updates</button>
       <a class="btn btn-small topbar-link" href="/">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>Office
       </a>
@@ -813,6 +816,14 @@
         <details class="feat-add" id="feat-add">
           <summary>Add a PRD</summary>
           <form class="feat-add-form" id="feat-add-form" novalidate>
+            <div class="field feat-fetch">
+              <label for="feat-fetch-source">From Confluence or Jira</label>
+              <div class="feat-fetch-row">
+                <input id="feat-fetch-source" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="500" placeholder="Paste a Confluence page link, or a Jira key like ZP-1234">
+                <button type="button" class="btn btn-strong" id="feat-fetch-go"><span class="spinner" aria-hidden="true" id="feat-fetch-spinner" hidden></span><span id="feat-fetch-label">Fetch</span></button>
+              </div>
+              <p class="feat-fetch-hint" id="feat-fetch-hint">Read through the Atlassian connector of your Claude account. It only reads; nothing is changed in Jira or Confluence.</p>
+            </div>
             <div class="field">
               <label for="feat-prd-title">PRD title</label>
               <input id="feat-prd-title" class="input" type="text" autocomplete="off" maxlength="120" placeholder="e.g. Lead assignment v2">
@@ -829,8 +840,8 @@
             </div>
             <div class="feat-add-row">
               <div class="prd-tip">
-                <strong>Confluence page, PDF or Word file?</strong>
-                <span>In Claude Code, run <code id="feat-command">/devcrew:qa-from-prd &lt;app-id&gt; --feature &lt;feature-id&gt; &lt;link or file&gt;</code>. It adds the PRD to this feature.</span>
+                <strong>PDF or Word file?</strong>
+                <span>Copy its text and paste it above. In Claude Code you can also run <code id="feat-command">/devcrew:qa-from-prd &lt;app-id&gt; --feature &lt;feature-id&gt; &lt;link or file&gt;</code>.</span>
               </div>
               <button type="submit" class="btn btn-strong" id="feat-add-go">Add PRD</button>
             </div>
@@ -865,6 +876,44 @@
         <button type="button" class="btn btn-primary" id="feat-review" hidden>Review test cases</button>
         <button type="button" class="btn btn-primary" id="feat-accept" hidden>Add cases</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Sign in with Claude: Claude Code's own login, in the browser, with the QA's company seat -->
+  <dialog class="dlg dlg-small" id="dlg-claude" aria-labelledby="claude-title">
+    <div class="dlg-body">
+      <h2 class="dlg-title" id="claude-title">Sign in with Claude</h2>
+      <ol class="claude-steps">
+        <li>A Claude page opens in your browser. Sign in with your <strong>company</strong> Claude account and press <strong>Authorize</strong>.</li>
+        <li>Come back to this page. It notices by itself when you are signed in.</li>
+      </ol>
+      <p class="claude-wait" id="claude-wait" role="status"><span class="spinner" aria-hidden="true"></span>Waiting for you to sign in…</p>
+      <p class="claude-link" id="claude-link-row" hidden>The Claude page didn’t open? <a id="claude-link" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></p>
+      <details class="claude-code">
+        <summary>Claude shows a code to paste?</summary>
+        <form class="claude-code-form" id="claude-code-form" novalidate>
+          <label class="sr-only" for="claude-code">Code from the Claude page</label>
+          <input id="claude-code" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" placeholder="Paste the code here">
+          <button type="submit" class="btn btn-strong" id="claude-code-go">Send code</button>
+        </form>
+      </details>
+      <p class="form-error" id="claude-error" role="alert" hidden></p>
+    </div>
+    <div class="dlg-foot">
+      <span class="dlg-foot-gap"></span>
+      <button type="button" class="btn btn-ghost" id="claude-cancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <!-- Updating QA Crew -->
+  <dialog class="dlg dlg-small" id="dlg-update" aria-labelledby="update-title">
+    <div class="dlg-body">
+      <h2 class="dlg-title" id="update-title">Updating QA Crew</h2>
+      <p class="claude-wait" role="status"><span class="spinner" aria-hidden="true" id="update-spinner"></span><span id="update-text"></span></p>
+    </div>
+    <div class="dlg-foot">
+      <span class="dlg-foot-gap"></span>
+      <button type="button" class="btn btn-ghost" id="update-close" hidden>Close</button>
     </div>
   </dialog>
 

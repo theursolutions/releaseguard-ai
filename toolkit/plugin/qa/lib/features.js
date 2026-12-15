@@ -21,7 +21,7 @@ const MAX_SELECTED_CHARS = 400 * 1024;
 const GENERATE_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_NOTE = 300;
 const DRAFT_STATUSES = ['generating', 'ready', 'failed'];
-const PRD_KINDS = ['text', 'file', 'confluence'];
+const PRD_KINDS = ['text', 'file', 'confluence', 'jira'];
 const NEEDS = ['data', 'manual'];
 const PRIORITIES = ['P1', 'P2', 'P3'];
 
@@ -49,6 +49,7 @@ const featuresRoot = (appId) => path.join(appDir(appId), 'features');
 const featureDir = (appId, featureId) => path.join(featuresRoot(appId), featureId);
 const featureFile = (appId, featureId) => path.join(featureDir(appId, featureId), 'feature.json');
 const prdFile = (appId, featureId, prdId) => path.join(featureDir(appId, featureId), 'prds', `${prdId}.md`);
+const checkFile = (appId, featureId, prdId) => path.join(featureDir(appId, featureId), 'prds', `${prdId}.check.json`);
 const draftFile = (appId, featureId) => path.join(featureDir(appId, featureId), 'draft.json');
 const isItemId = (id) => typeof id === 'string' && store.ITEM_ID.test(id);
 const randomId = () => crypto.randomBytes(4).toString('hex');
@@ -147,7 +148,20 @@ function deletePrd(appId, featureId, prdId) {
   const feature = getFeature(appId, featureId);
   if (!feature.prds.some((item) => item.id === prdId)) throw notFound('PRD');
   fs.rmSync(prdFile(appId, featureId, prdId), { force: true });
+  fs.rmSync(checkFile(appId, featureId, prdId), { force: true });
   store.writeJson(featureFile(appId, featureId), { ...feature, prds: feature.prds.filter((item) => item.id !== prdId), updatedAt: now() });
+}
+
+/** One PRD of a feature with its text. */
+function readPrd(appId, featureId, prdId) {
+  const feature = getFeature(appId, featureId);
+  const prd = feature.prds.find((item) => item.id === prdId);
+  if (!prd) throw notFound('PRD');
+  try {
+    return { feature, prd, text: fs.readFileSync(prdFile(appId, featureId, prdId), 'utf8') };
+  } catch {
+    throw invalid(`The text of "${prd.title}" is missing. Remove that PRD and add it again.`);
+  }
 }
 
 /** The chosen PRDs with their text, in the feature's order, each with a short ref (PRD-1, PRD-2…) for Claude. */
@@ -286,6 +300,8 @@ function acceptDrafts(appId, featureId, body = {}) {
 }
 
 module.exports = {
+  checkFile,
+  readPrd,
   CATEGORIES,
   PRIORITIES,
   RULES,
