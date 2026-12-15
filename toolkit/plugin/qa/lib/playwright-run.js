@@ -44,7 +44,7 @@ const filesPattern = (names) => `[\\\\/](?:${names.map((name) => name.replace(/[
  * Writes <dir>/qa-run.json and <dir>/playwright.config.js. Projects are { name, testDir, files: [names] }.
  * The config is JSON so nothing from a case can become code; the small loader turns patterns into RegExps.
  */
-function writeConfig(dir, { projects, workers = 1, reporter, outputDir, artifacts = true }) {
+function writeConfig(dir, { projects, workers = 1, reporter, outputDir, artifacts = true, headed = false }) {
   const settings = {
     timeout: 90000,
     workers,
@@ -53,7 +53,7 @@ function writeConfig(dir, { projects, workers = 1, reporter, outputDir, artifact
     outputDir,
     reporter,
     use: {
-      headless: true,
+      headless: !headed,
       screenshot: artifacts ? 'only-on-failure' : 'off',
       trace: artifacts ? 'retain-on-failure' : 'off',
       actionTimeout: 15000,

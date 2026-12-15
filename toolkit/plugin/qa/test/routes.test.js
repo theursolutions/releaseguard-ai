@@ -134,7 +134,7 @@ test('QA routes', async (t) => {
     assert.ok(store.isRunId(runId));
     assert.equal(started[0].env.DEVCREW_QA_OFFICE_TOKEN, TOKEN);
     assert.equal(started[0].env.DEVCREW_HOME, home);
-    assert.deepEqual(store.readJson(path.join(runDir(runId), 'run.json'), null), { app: 'shop', environment: 'staging', tags: [], parallel: 2, learnParallel: 4, learnModel: 'fast', smoke: true, performance: true });
+    assert.deepEqual(store.readJson(path.join(runDir(runId), 'run.json'), null), { app: 'shop', environment: 'staging', tags: [], parallel: 2, learnParallel: 4, learnModel: 'fast', smoke: true, performance: true, headed: false });
 
     const second = await write('POST', '/api/qa/apps/shop/runs', { environment: 'staging' });
     assert.equal(second.status, 409);
@@ -150,6 +150,20 @@ test('QA routes', async (t) => {
     assert.equal((await call(port, 'GET', '/api/qa/runs?app=shop')).json[0].id, runId);
     assert.equal((await write('POST', '/api/qa/apps/shop/runs', { environment: 'staging' })).status, 200, 'a new run can start after a stop');
     await write('POST', `/api/qa/runs/${started[1].runId}/stop`);
+
+    // Show browsers: visible windows, one at a time unless more are asked for.
+    const shown = await write('POST', '/api/qa/apps/shop/runs', { environment: 'staging', headed: true });
+    assert.equal(shown.status, 200);
+    const shownOptions = store.readJson(path.join(runDir(shown.json.runId), 'run.json'), null);
+    assert.deepEqual([shownOptions.headed, shownOptions.parallel], [true, 1]);
+    assert.equal((await call(port, 'GET', `/api/qa/runs/${shown.json.runId}`)).json.options.headed, true);
+    await write('POST', `/api/qa/runs/${shown.json.runId}/stop`);
+    const shownThree = await write('POST', '/api/qa/apps/shop/runs', { environment: 'staging', headed: true, parallel: 3 });
+    assert.equal(store.readJson(path.join(runDir(shownThree.json.runId), 'run.json'), null).parallel, 3);
+    await write('POST', `/api/qa/runs/${shownThree.json.runId}/stop`);
+    const notTrue = await write('POST', '/api/qa/apps/shop/runs', { environment: 'staging', headed: 'yes' });
+    assert.equal(store.readJson(path.join(runDir(notTrue.json.runId), 'run.json'), null).headed, false, 'only true shows browsers');
+    await write('POST', `/api/qa/runs/${notTrue.json.runId}/stop`);
 
     const [extra] = (await write('POST', '/api/qa/apps/empty/cases', { text: 'Gone soon' })).json;
     assert.equal((await write('DELETE', `/api/qa/apps/empty/cases/${extra.id}`, {})).status, 200, 'DELETE with {}');

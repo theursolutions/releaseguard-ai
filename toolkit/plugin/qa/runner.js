@@ -178,6 +178,7 @@ async function main(runId) {
     const configFile = writeConfig(path.join(dir, ...sub), {
       projects,
       workers: options.parallel,
+      headed: options.headed === true,
       outputDir: path.join(dir, 'artifacts', ...sub),
       reporter: [['json', { outputFile: resultsFile }], ['html', { outputFolder: path.join(dir, 'report', ...sub), open: 'never' }], [path.join(libDir(), 'devcrew-reporter.js')]],
     });
@@ -213,6 +214,7 @@ async function main(runId) {
         caseId: item.id,
         runId,
         model: options.learnModel || 'fast',
+        headed: options.headed === true,
         onEvent: (event) => {
           postQa(event);
           if (event.status === 'preparing') office({ kind: 'tool', ...agent, tool: 'Claude', text: `${event.message}: ${item.title}` });

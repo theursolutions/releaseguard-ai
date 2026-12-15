@@ -19,7 +19,8 @@ class ToolkitPackage
     public const FOLDER = 'ai-dev-toolkit';
 
     /** Same exclusions as the toolkit's .gitignore: personal settings and local clutter never ship. */
-    private const EXCLUDED_NAMES = ['node_modules', 'settings.local.json', '.DS_Store', 'Thumbs.db'];
+    // editions/ holds qa-crew and pm-crew as built by install.js; the installer rebuilds them from plugin/.
+    private const EXCLUDED_NAMES = ['node_modules', 'editions', 'settings.local.json', '.DS_Store', 'Thumbs.db'];
 
     public function available(): bool
     {

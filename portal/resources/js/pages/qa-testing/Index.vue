@@ -127,16 +127,16 @@ const qaSteps = computed<{ title: string; where: Where; code?: string; hint: str
         hint: 'Once per computer. Needs Node.js and Claude Code, signed in with your own seat.',
     },
     {
-        title: 'Install devcrew into an empty folder',
+        title: 'Install the QA crew into an empty folder',
         where: 'terminal',
-        code: `node ${props.folder}/install.js ${workspace}`,
-        hint: 'Create the folder first. You need no project and no source code.',
+        code: `node ${props.folder}/install.js ${workspace} --plugin qa-crew`,
+        hint: 'Create the folder first. You need no project and no source code. The QA crew has only the QA page, PRD check and test cases from a PRD, without the developer commands.',
     },
     {
         title: 'Open that folder in Claude Code',
         where: 'claude',
-        code: `/${plugin.value}:office`,
-        hint: 'Starts the office and its QA page, on your computer only.',
+        code: '/qa-crew:qa',
+        hint: 'Starts the QA page, on your computer only.',
     },
     { title: 'Open the QA page', where: 'browser', code: qaUrl, hint: 'Bookmark it. This is where you will work from now on.' },
     {

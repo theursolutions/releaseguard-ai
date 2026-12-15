@@ -63,9 +63,9 @@ You still own the result: **read the report and review the diff before you commi
 
 ## QA test cycles
 
-**For QA, no code needed:**
-1. Install devcrew into an empty folder: `node ai-dev-toolkit/install.js C:\qa-workspace` (create the folder first).
-2. Open that folder in Claude Code and type `/devcrew:office`, then open **http://localhost:4317/qa**.
+**For QA, no code needed** (the QA crew plugin, see [QA-AND-PM-CREW.md](QA-AND-PM-CREW.md)):
+1. Install the QA crew into an empty folder: `node ai-dev-toolkit/install.js C:\qa-workspace --plugin qa-crew` (create the folder first).
+2. Open that folder in Claude Code and type `/qa-crew:qa`, then open **http://localhost:4317/qa**.
 3. Click **Add app**: its name and web address per environment, or **Use a ready-made app → ReleaseGuard portal**.
 4. Add a test account, paste your test cases (one per line, in plain English) and click **Run test cycle**.
 

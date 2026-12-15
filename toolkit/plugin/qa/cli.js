@@ -10,6 +10,8 @@
 //   node cli.js wait <runId> [--wait <seconds>]
 //   node cli.js prd-rules
 //   node cli.js prd-drafts <appId> --file <drafts.json | ->
+//   node cli.js features <appId>
+//   node cli.js prd-add <appId> --feature <featureId> --title <title> [--url <https link>] [--kind confluence|file|text] --file <prd.md | ->
 //
 // The project folder defaults to CLAUDE_PROJECT_DIR, else the current folder.
 // Exit codes: 0 done (no newly failing cases), 1 newly failing cases, 2 error (the run ended in error or was
@@ -384,6 +386,54 @@ async function prdDrafts(api, appId, options, print) {
   return EXIT.ok;
 }
 
+/** Lists the app's features and their PRDs, so /devcrew:qa-from-prd can add a PRD to the right one. */
+async function listFeatures(api, appId, print) {
+  if (!appId) throw new CliError(EXIT.error, 'Say which app: node cli.js features <appId>.');
+  const app = await findApp(api, appId);
+  const response = await api('GET', `/api/qa/apps/${encodeURIComponent(appId)}/features`);
+  if (response.status !== 200 || !Array.isArray(response.json)) throw apiError(response, 'reading the features');
+  if (response.json.length === 0) {
+    print(`${app.name} has no features yet. Add one on the QA page (Features & PRDs): ${qaUrl()}`);
+    return EXIT.ok;
+  }
+  print(`Features of ${app.name}:`);
+  for (const feature of response.json) {
+    print(`  ${feature.id}  ${feature.name} (${plural(feature.prds.length, 'PRD')})`);
+    for (const item of feature.prds) print(`      - ${item.title}${item.url ? ` (${item.url})` : ''}`);
+  }
+  return EXIT.ok;
+}
+
+/** Stores a PRD's text in a feature. QA then ticks the feature's PRDs on the QA page and writes the cases there. */
+async function addPrd(api, appId, options, print) {
+  if (!appId || !options.feature) throw new CliError(EXIT.error, 'Say which app and feature: node cli.js prd-add <appId> --feature <featureId> --title <title> --file <prd.md | ->.');
+  if (!options.title) throw new CliError(EXIT.error, 'Give the PRD a title: --title "<Confluence page name or file name>".');
+  if (!options.file) throw new CliError(EXIT.error, 'Say where the PRD text is: --file <prd.md>, or --file - for stdin.');
+  let text;
+  try {
+    text = options.file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(options.file), 'utf8');
+  } catch (error) {
+    throw new CliError(EXIT.error, `Could not read the PRD ${options.file}: ${error.message}`);
+  }
+  if (text.length > MAX_PRD_CHARS) throw new CliError(EXIT.error, `The PRD is longer than ${Math.round(MAX_PRD_CHARS / 1024)} KB. Split it into two PRDs of the feature.`);
+  const app = await findApp(api, appId);
+  const body = { title: options.title, url: options.url || null, kind: options.kind || 'text', text };
+  const response = await api('POST', `/api/qa/apps/${encodeURIComponent(appId)}/features/${encodeURIComponent(options.feature)}/prds`, body);
+  if (response.status === 404) throw new CliError(EXIT.notReady, `${app.name} has no feature "${options.feature}". List them with: node "${cliPath()}" features ${appId}`);
+  if (response.status !== 200) throw apiError(response, 'adding the PRD');
+  const { prd, replaced } = response.json || {};
+  print(`${replaced ? 'Updated' : 'Added'} the PRD "${prd?.title}" (${Math.round((prd?.chars || 0) / 1024)} KB) in ${app.name}.`);
+  print(`On the QA page, open Features & PRDs, tick the PRDs to test together and click Write test cases: ${qaUrl()}`);
+  return EXIT.ok;
+}
+
+async function findApp(api, appId) {
+  const apps = await listApps(api);
+  const app = apps.find((item) => item.id === appId);
+  if (!app) throw new CliError(EXIT.notReady, `There is no QA app "${appId}". ${apps.length ? `QA apps on this computer: ${apps.map((item) => `${item.id} (${item.name})`).join(', ')}` : `Add one on the QA page first: ${qaUrl()}`}`);
+  return app;
+}
+
 const USAGE = `Usage:
   node cli.js status [--project <dir>]
   node cli.js link <appId> [--project <dir>]
@@ -391,12 +441,14 @@ const USAGE = `Usage:
   node cli.js run [--project <dir>] [--env <id>] [--tag <tag>] [--wait <seconds, default ${DEFAULT_WAIT_S}, max ${MAX_WAIT_S}>]
   node cli.js wait <runId> [--wait <seconds>]
   node cli.js prd-rules
-  node cli.js prd-drafts <appId> --file <drafts.json | - for stdin>`;
+  node cli.js prd-drafts <appId> --file <drafts.json | - for stdin>
+  node cli.js features <appId>
+  node cli.js prd-add <appId> --feature <featureId> --title <title> [--url <https link>] [--kind confluence|file|text] --file <prd.md | - for stdin>`;
 
 async function main(argv, print = (line) => console.log(line)) {
   try {
     const { command, args, options } = parseArgs(argv);
-    if (!['status', 'link', 'unlink', 'run', 'wait', 'prd-rules', 'prd-drafts'].includes(command)) {
+    if (!['status', 'link', 'unlink', 'run', 'wait', 'prd-rules', 'prd-drafts', 'features', 'prd-add'].includes(command)) {
       print(USAGE);
       return EXIT.error;
     }
@@ -409,6 +461,8 @@ async function main(argv, print = (line) => console.log(line)) {
     if (command === 'unlink') return await unlink(api, options, print);
     if (command === 'run') return await run(api, options, print);
     if (command === 'prd-drafts') return await prdDrafts(api, args[0], options, print);
+    if (command === 'features') return await listFeatures(api, args[0], print);
+    if (command === 'prd-add') return await addPrd(api, args[0], options, print);
     return await follow(api, args[0], seconds, print);
   } catch (error) {
     if (error instanceof CliError) {

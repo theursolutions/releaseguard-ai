@@ -26,10 +26,11 @@ function parseAnswer(answer) {
 }
 
 /**
- * Resolves the raw draft cases for one PRD. onChild receives the process, so the caller can stop it.
- * Rejects with a QaError whose message the QA page can show as it is.
+ * Resolves the raw draft cases for one PRD, or for a feature's PRDs when a prompt is given (lib/features.js).
+ * onChild receives the process, so the caller can stop it. Rejects with a QaError whose message the QA page
+ * can show as it is; tooLongHint is what to do when it took too long.
  */
-async function generateCases({ title, text, onChild = () => {}, timeoutMs = TIMEOUT_MS, startProcess = start }) {
+async function generateCases({ title, text, prompt, onChild = () => {}, timeoutMs = TIMEOUT_MS, tooLongHint = 'Try a shorter part of the PRD, one feature at a time.', startProcess = start }) {
   const args = ['-p', '--output-format', 'json', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--model', 'sonnet'];
   let child;
   try {
@@ -53,10 +54,10 @@ async function generateCases({ title, text, onChild = () => {}, timeoutMs = TIME
       clearTimeout(timer);
       resolve(exit);
     });
-    child.stdin.end(buildPrompt(title, text));
+    child.stdin.end(prompt ?? buildPrompt(title, text));
   });
 
-  if (timedOut) throw new QaError(504, `Reading the PRD took longer than ${Math.round(timeoutMs / 60000)} minutes. Try a shorter part of the PRD, one feature at a time.`);
+  if (timedOut) throw new QaError(504, `Reading the PRD took longer than ${Math.round(timeoutMs / 60000)} minutes. ${tooLongHint}`);
   let result = null;
   try {
     result = JSON.parse(output);

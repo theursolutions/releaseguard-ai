@@ -117,4 +117,4 @@ function acceptDrafts(appId, body = {}) {
   return created;
 }
 
-module.exports = { RULES, FORMAT, MAX_DRAFTS, MAX_DRAFT_TEXT, MAX_PRD_CHARS, cleanDrafts, readDraft, writeDraft, clearDraft, saveDrafts, acceptDrafts, draftFile };
+module.exports = { RULES, FORMAT, MAX_DRAFTS, MAX_DRAFT_TEXT, MAX_PRD_CHARS, oneLine, tagOf, cleanDrafts, readDraft, writeDraft, clearDraft, saveDrafts, acceptDrafts, draftFile };

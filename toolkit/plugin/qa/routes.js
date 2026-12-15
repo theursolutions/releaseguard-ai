@@ -17,6 +17,7 @@ const { checkPlan, suggestedPaths } = require('./lib/load-plan');
 const { prepReasonOf } = require('./lib/prep-reason');
 const { LEARN_MODELS } = require('./prepare');
 const prd = require('./lib/prd-cases');
+const features = require('./lib/features');
 const { generateCases } = require('./prd-import');
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -149,6 +150,8 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
   let active = null;
   // PRD imports being read by Claude Code, by app id: { child } so a discard can stop it.
   const prdJobs = new Map();
+  // Feature test cases being written by Claude Code, by "<app>/<feature>": one at a time per feature.
+  const featureJobs = new Map();
   // What a page that connects mid-run needs to draw the current state. Frames are not kept: the next one
   // arrives within half a second.
   const live = { run: null, preps: new Map(), cases: new Map(), steps: new Map(), ends: new Map(), analyses: new Map(), loads: [] };
@@ -278,13 +281,100 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     return { ok: true };
   }
 
+  // ---------- features: several PRDs per feature, and deep test cases from the PRDs QA chooses ----------
+
+  const featureJob = (appId, featureId) => `${appId}/${featureId}`;
+
+  function stopFeatureJob(key) {
+    const job = featureJobs.get(key);
+    if (!job) return;
+    job.discarded = true;
+    featureJobs.delete(key);
+    killTree(job.child);
+  }
+
+  function featureDraft(appId, featureId) {
+    const draft = features.readDraft(appId, featureId);
+    // A draft still marked as being written, with nothing writing it, was cut off by an office restart.
+    if (draft?.status === 'generating' && !featureJobs.has(featureJob(appId, featureId))) {
+      return features.writeDraft(appId, featureId, { ...draft, status: 'failed', error: 'Writing the test cases was cut off because the office restarted. Try again.' });
+    }
+    return draft;
+  }
+
+  /** The app's features with their PRDs, and a short summary of each one's draft for the list. */
+  function listFeatures(appId) {
+    return features.listFeatures(appId).map((feature) => {
+      const draft = featureDraft(appId, feature.id);
+      const summary = draft && { status: draft.status, total: draft.cases.length, fresh: draft.cases.filter((item) => !item.exists).length, error: draft.error, updatedAt: draft.updatedAt };
+      return { ...feature, draft: summary || null };
+    });
+  }
+
+  /** Starts writing deep test cases from the chosen PRDs of a feature. The page polls the draft until it is ready or failed. */
+  function startFeatureGeneration(appId, featureId, body = {}) {
+    const key = featureJob(appId, featureId);
+    features.getFeature(appId, featureId);
+    if (featureJobs.has(key)) throw new store.QaError(409, 'Test cases are already being written for this feature. Wait for them, or discard them.');
+    const { feature, chosen } = features.readChosenPrds(appId, featureId, body.prdIds);
+    const job = { child: null, discarded: false };
+    featureJobs.set(key, job);
+    const draft = features.writeDraft(appId, featureId, {
+      status: 'generating',
+      prds: chosen.map(({ ref, id, title, url, kind }) => ({ ref, id, title, url, kind })),
+      cases: [],
+      error: null,
+      createdAt: new Date().toISOString(),
+    });
+    generatePrdCases({
+      title: feature.name,
+      text: '',
+      prompt: features.buildPrompt(feature, chosen),
+      timeoutMs: features.GENERATE_TIMEOUT_MS,
+      tooLongHint: 'Choose fewer PRDs and run again for the rest.',
+      onChild: (child) => (job.child = child),
+    })
+      .then((list) => {
+        if (job.discarded) return;
+        features.writeDraft(appId, featureId, { ...draft, status: 'ready', cases: features.cleanDrafts(appId, list, draft.prds) });
+      })
+      .catch((error) => {
+        if (job.discarded) return;
+        try {
+          features.writeDraft(appId, featureId, { ...draft, status: 'failed', error: String(error.message || 'Writing the test cases failed.').slice(0, 300) });
+        } catch {
+          // The app or the feature was deleted meanwhile.
+        }
+      })
+      .finally(() => {
+        if (featureJobs.get(key) === job) featureJobs.delete(key);
+      });
+    return draft;
+  }
+
+  function discardFeatureDraft(appId, featureId) {
+    features.getFeature(appId, featureId);
+    stopFeatureJob(featureJob(appId, featureId));
+    features.clearDraft(appId, featureId);
+    return { ok: true };
+  }
+
+  function deleteFeature(appId, featureId) {
+    features.getFeature(appId, featureId);
+    stopFeatureJob(featureJob(appId, featureId));
+    features.deleteFeature(appId, featureId);
+    return { ok: true };
+  }
+
   function startRun(appId, body) {
     const app = store.getApp(appId);
     const environment = store.getEnvironment(app, body.environment);
     if (active) throw busy();
     if (environment.kind === 'production' && !environment.allowProduction) throw invalid(`Test cycles on production are turned off for ${environment.name}. Edit the environment and allow production first.`);
     const tags = store.cleanTags(body.tags);
-    const parallel = body.parallel === undefined ? 3 : Number(body.parallel);
+    // Visible browser windows instead of headless ones; one at a time unless more are asked for.
+    const headed = body.headed === true;
+    const parallel = body.parallel === undefined ? (headed ? 1 : 3) : Number(body.parallel);
     if (!Number.isInteger(parallel) || parallel < 1 || parallel > 6) throw invalid('Parallel browsers must be a whole number from 1 to 6.');
     const learnParallel = body.learnParallel === undefined ? 4 : Number(body.learnParallel);
     if (!Number.isInteger(learnParallel) || learnParallel < 1 || learnParallel > 6) throw invalid('Cases learned at the same time must be a whole number from 1 to 6.');
@@ -297,7 +387,7 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     if (store.accountsFor(appId, environment.id).length === 0) throw invalid(`Add a test account for ${environment.name} first.`);
 
     const runId = store.newRunId(appId);
-    const options = { app: appId, environment: environment.id, tags, parallel, learnParallel, learnModel, smoke: body.smoke !== false, performance: body.performance !== false };
+    const options = { app: appId, environment: environment.id, tags, parallel, learnParallel, learnModel, smoke: body.smoke !== false, performance: body.performance !== false, headed };
     store.writeJson(path.join(runDir(runId), 'run.json'), options);
     const summary = {
       id: runId,
@@ -313,7 +403,7 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
       smoke: null,
       performance: [],
       htmlReport: `/api/qa/runs/${runId}/files/report/index.html`,
-      options: { tags, parallel, learnParallel, learnModel, smoke: options.smoke, performance: options.performance },
+      options: { tags, parallel, learnParallel, learnModel, smoke: options.smoke, performance: options.performance, headed },
       totals: totalsFor(appId, selected, options.smoke ? 1 : 0),
     };
     store.writeSummary(summary);
@@ -475,6 +565,7 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     ['DELETE', /^\/api\/qa\/apps\/([^/]+)$/, ([, app]) => {
       if (active?.appId === param(app)) throw new store.QaError(409, `Stop the running ${KIND_NAMES[active.kind] || 'test'} of this app first.`);
       store.deleteApp(param(app));
+      for (const key of [...featureJobs.keys()]) if (key.startsWith(`${param(app)}/`)) stopFeatureJob(key);
       return { ok: true };
     }],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/accounts$/, ([, app], body) => store.addAccount(param(app), body)],
@@ -502,6 +593,20 @@ function createQaRoutes({ port, token, send, securityHeaders, officeEvent = () =
     }],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/prd-draft\/accept$/, ([, app], body) => prd.acceptDrafts(param(app), body)],
     ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/prd-draft$/, ([, app]) => discardPrdDraft(param(app))],
+    // Features: each with its PRDs; deep test cases from the PRDs QA ticks, reviewed before they are added.
+    ['GET', /^\/api\/qa\/apps\/([^/]+)\/features$/, ([, app]) => listFeatures(param(app))],
+    ['POST', /^\/api\/qa\/apps\/([^/]+)\/features$/, ([, app], body) => features.createFeature(param(app), body)],
+    ['PUT', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)$/, ([, app, id], body) => features.updateFeature(param(app), param(id), body)],
+    ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)$/, ([, app, id]) => deleteFeature(param(app), param(id))],
+    ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/prds$/, ([, app, id], body) => features.addPrd(param(app), param(id), body)],
+    ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/prds\/([^/]+)$/, ([, app, id, prdId]) => {
+      features.deletePrd(param(app), param(id), param(prdId));
+      return { ok: true };
+    }],
+    ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/generate$/, ([, app, id], body) => startFeatureGeneration(param(app), param(id), body)],
+    ['GET', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/draft$/, ([, app, id]) => featureDraft(param(app), param(id))],
+    ['POST', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/draft\/accept$/, ([, app, id], body) => features.acceptDrafts(param(app), param(id), body)],
+    ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/features\/([^/]+)\/draft$/, ([, app, id]) => discardFeatureDraft(param(app), param(id))],
     ['POST', /^\/api\/qa\/apps\/([^/]+)\/cases$/, ([, app], body) => store.addCases(param(app), body)],
     ['PUT', /^\/api\/qa\/apps\/([^/]+)\/cases\/([^/]+)$/, ([, app, id], body) => store.updateCase(param(app), param(id), body)],
     ['DELETE', /^\/api\/qa\/apps\/([^/]+)\/cases\/([^/]+)$/, ([, app, id]) => {

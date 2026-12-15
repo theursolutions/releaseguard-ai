@@ -96,7 +96,7 @@ function createExplorer({ appId, envId, caseId, mode = 'prepare' }) {
 
   async function pageFor(account) {
     if (pages.has(account.label)) return pages.get(account.label);
-    browser = browser || (await loadPlaywright().chromium.launch({ headless: true }));
+    browser = browser || (await loadPlaywright().chromium.launch({ headless: process.env.DEVCREW_QA_HEADED !== '1' }));
     const context = await browser.newContext({ baseURL: `${environment.baseUrl}/`, ignoreHTTPSErrors: environment.kind !== 'production' });
     const page = await context.newPage();
     let lastSent = 0;

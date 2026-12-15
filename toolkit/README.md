@@ -31,6 +31,23 @@ Run it once for each project you want the crew in. To remove it: `node ai-dev-to
 
 **Updates:** `git pull` in `ai-dev-toolkit`. The plugin is read from that folder, so changes apply at your next Claude Code session.
 
+### Smaller plugins for QA and PMs
+
+Not everyone needs the whole crew. The installer can install a smaller plugin instead, built from devcrew's own files every time it runs:
+
+| Plugin | For | Commands |
+|---|---|---|
+| `devcrew` (default) | Developers | everything below |
+| `qa-crew` | QA engineers | `/qa-crew:qa` (opens the QA page), `/qa-crew:prd-check`, `/qa-crew:qa-from-prd` |
+| `pm-crew` | PMs and BAs | `/pm-crew:prd-check` |
+
+```bash
+node ai-dev-toolkit/install.js C:\qa-workspace --plugin qa-crew   # QA: an empty folder is enough
+node ai-dev-toolkit/install.js C:\prd-workspace --plugin pm-crew  # PM/BA
+```
+
+They keep the safety hooks and the Jira/Confluence connection, but have no developer commands, team coding rules or 3D office. To update them: `git pull`, then run the same install command again (it rebuilds them). See [docs/QA-AND-PM-CREW.md](docs/QA-AND-PM-CREW.md).
+
 ## What's inside (`plugin/`)
 
 | Part | Where | What it does |
@@ -51,4 +68,4 @@ Run it once for each project you want the crew in. To remove it: `node ai-dev-to
 - [docs/CLAUDE-TEMPLATE.md](docs/CLAUDE-TEMPLATE.md): optional template if a project wants its own `CLAUDE.md` (that's the project's choice; devcrew never creates it)
 
 ## Improving the toolkit
-Change files under `plugin/`, test with `node --test "plugin/office/test/*.test.js"` and `claude plugin validate plugin`, try it on a real project, then open a PR.
+Change files under `plugin/`, test with `node --test "plugin/office/test/*.test.js"` and `claude plugin validate plugin`, try it on a real project, then open a PR. qa-crew and pm-crew come from `editions.js`: after changing what they include, run `node --test "test/*.test.js"`, then `node editions.js` and `claude plugin validate editions/qa-crew` (and `editions/pm-crew`).

@@ -107,7 +107,7 @@ function streamParser(onToolUse) {
 }
 
 /** The MCP config for one Claude Code run. mode 'analyse' (analyse.js) gives it qa_explore only. */
-function writeMcpConfig({ appId, envId, caseId, runId, mode = 'prepare' }) {
+function writeMcpConfig({ appId, envId, caseId, runId, mode = 'prepare', headed = false }) {
   const dir = path.join(qaHome(), 'tmp');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `mcp-${caseId}-${crypto.randomBytes(4).toString('hex')}.json`);
@@ -120,6 +120,8 @@ function writeMcpConfig({ appId, envId, caseId, runId, mode = 'prepare' }) {
       DEVCREW_OFFICE_PORT: String(config.port()),
       DEVCREW_QA_OFFICE_TOKEN: process.env.DEVCREW_QA_OFFICE_TOKEN || config.token(),
       DEVCREW_QA_RUN: runId || `prepare-${caseId}`,
+      // "1": the browser Claude Code learns with opens as a visible window.
+      DEVCREW_QA_HEADED: headed ? '1' : '0',
     },
   };
   fs.writeFileSync(file, JSON.stringify({ mcpServers: { [SERVER]: server } }), { mode: 0o600 });
@@ -142,7 +144,7 @@ function failureMessage({ timedOut, timeoutMs, spawnError, state, stderr, lastSt
  * Prepares one case and resolves the updated case. onEvent receives
  * { type: 'prep', runId, appId, caseId, tile, status: 'preparing'|'ready'|'failed', message }.
  */
-async function prepareCase({ appId, envId, caseId, runId = '', onEvent = () => {}, timeoutMs = TIMEOUT_MS, model = 'fast' }) {
+async function prepareCase({ appId, envId, caseId, runId = '', onEvent = () => {}, timeoutMs = TIMEOUT_MS, model = 'fast', headed = false }) {
   const app = store.getApp(appId);
   const environment = store.getEnvironment(app, envId);
   const item = store.listCases(appId).find((entry) => entry.id === caseId);
@@ -167,7 +169,7 @@ async function prepareCase({ appId, envId, caseId, runId = '', onEvent = () => {
   emit('preparing', 'Starting');
 
   const startedAt = Date.now();
-  const mcpConfig = writeMcpConfig({ appId, envId, caseId, runId });
+  const mcpConfig = writeMcpConfig({ appId, envId, caseId, runId, headed });
   // The last thing Claude did, so a timeout can say where it got stuck.
   let lastStep = '';
   const parser = streamParser((name, input) => {

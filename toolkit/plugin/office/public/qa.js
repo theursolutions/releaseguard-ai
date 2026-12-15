@@ -5,6 +5,7 @@ import { createSetup } from './qa-setup.js';
 import { createLive } from './qa-live.js';
 import { createReport } from './qa-report.js';
 import { createPrd } from './qa-prd.js';
+import { createFeatures } from './qa-features.js';
 import { $, animate, motionOK, readPref, toast, writePref } from './qa-ui.js';
 
 const ACTIVE_STATUSES = new Set(['running', 'queued', 'starting']);
@@ -51,6 +52,7 @@ const setup = createSetup(ctx);
 const live = createLive(ctx);
 const report = createReport(ctx);
 const prd = createPrd(ctx);
+const features = createFeatures(ctx);
 
 /** Run ids look like `<appId>-<yyyymmdd-hhmmss>-<4 random>`. */
 function appIdFromRun(runId) {
@@ -86,6 +88,7 @@ async function refreshCases() {
     state.casesFor = null;
     setup.renderCases();
     prd.check();
+    features.check();
     return;
   }
   try {
@@ -99,6 +102,7 @@ async function refreshCases() {
   setup.renderCases();
   // Drafts can arrive from /devcrew:qa-from-prd at any time; the cases refresh is a natural moment to look.
   prd.check();
+  features.check();
 }
 
 async function refreshRuns() {

@@ -4743,6 +4743,165 @@ a.btn {
   padding-left: 18px;
   color: var(--muted);
 }
+
+/* ---------- Features & PRDs ---------- */
+
+.composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+#btn-features .pill {
+  margin-left: 6px;
+}
+.feat-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.feat-new,
+.feat-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.feat-new .field,
+.feat-rename .field {
+  flex: 1 1 260px;
+}
+.feat-empty {
+  margin-top: 16px;
+}
+.feat-list {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.feat-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+}
+.feat-item:hover {
+  border-color: color-mix(in srgb, var(--progress) 45%, var(--border));
+  background: color-mix(in srgb, var(--progress) 5%, var(--surface));
+}
+.feat-item:focus-visible {
+  outline: 2px solid var(--progress);
+  outline-offset: 2px;
+}
+.feat-item-main {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+.feat-item-name {
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.feat-item > .ic {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.feat-prds {
+  margin-top: 18px;
+}
+.feat-prds .prd-flow-title {
+  margin: 0;
+}
+.feat-prds .prd-review-bar {
+  margin-bottom: 8px;
+}
+.feat-size {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.feat-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--progress);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.feat-link .ic {
+  width: 13px;
+  height: 13px;
+}
+.feat-add {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+.feat-add summary {
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.feat-add-form {
+  margin-top: 12px;
+}
+.feat-add-form .field + .field {
+  margin-top: 14px;
+}
+.feat-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.feat-add-row .prd-tip {
+  flex: 1 1 320px;
+}
+.feat-run {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--progress) 30%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--progress) 7%, var(--surface));
+}
+.feat-run .spinner {
+  flex: none;
+  color: var(--progress);
+}
+.feat-run-text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.feat-filter {
+  margin: 4px 0 8px;
+}
+.feat-why {
+  color: var(--muted);
+}
+.feat-from {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 @media (max-width: 640px) {
   .prd-banner {
     flex-wrap: wrap;

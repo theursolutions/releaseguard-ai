@@ -87,9 +87,14 @@
             <form class="composer" id="composer" novalidate>
               <div class="composer-head">
                 <label class="label-strong" for="cases-text">Paste use cases, one per line</label>
-                <button type="button" class="btn btn-small btn-ghost btn-link" id="btn-prd-import">
-                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>Write them from a PRD
-                </button>
+                <div class="composer-actions">
+                  <button type="button" class="btn btn-small btn-ghost btn-link" id="btn-prd-import">
+                    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>Write them from a PRD
+                  </button>
+                  <button type="button" class="btn btn-small btn-ghost btn-link" id="btn-features">
+                    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h7v5H4zM13 6h7v5h-7zM4 13h7v5H4zM13 13h7v5h-7z"/></svg>Features &amp; PRDs<span class="pill" id="features-badge" data-tone="info" hidden></span>
+                  </button>
+                </div>
               </div>
               <textarea id="cases-text" class="input textarea" rows="4" spellcheck="true"
                 placeholder="Agent creates a lead; phone number is required&#10;Admin can deactivate a user&#10;Searching by phone finds the right customer"></textarea>
@@ -175,6 +180,11 @@
                     <input type="checkbox" id="run-fast-learn" checked>
                     <span class="toggle-ui" aria-hidden="true"></span>
                     <span class="toggle-text"><strong>Fast learning</strong><span>Learns new cases with Sonnet. Turn off to use your Claude Code model.</span></span>
+                  </label>
+                  <label class="toggle">
+                    <input type="checkbox" id="run-show-browsers">
+                    <span class="toggle-ui" aria-hidden="true"></span>
+                    <span class="toggle-text"><strong>Show browsers</strong><span>Opens a real browser window for each test instead of testing in the background. Slower; best with one browser at a time.</span></span>
                   </label>
                 </div>
 
@@ -741,6 +751,119 @@
         <button type="button" class="btn btn-ghost" data-close>Close</button>
         <button type="submit" class="btn btn-primary" id="prd-go" form="prd-form">Write test cases</button>
         <button type="button" class="btn btn-primary" id="prd-add" hidden>Add cases</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Features: several PRDs per feature, and deep test cases from the PRDs QA ticks -->
+  <dialog class="dlg dlg-wide" id="dlg-features" aria-labelledby="feat-title">
+    <div class="dlg-form">
+      <div class="dlg-head">
+        <div class="feat-head">
+          <button type="button" class="btn btn-icon btn-ghost" id="feat-back" aria-label="Back to the features" title="Back to the features" hidden>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <div>
+            <h2 class="dlg-title" id="feat-title">Features &amp; PRDs</h2>
+            <p class="dlg-sub" id="feat-sub"></p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <!-- Step 1: the app's features -->
+      <div class="dlg-body feat-step" id="feat-list-step">
+        <form class="feat-new" id="feat-new" novalidate>
+          <div class="field">
+            <label for="feat-new-name">New feature</label>
+            <input id="feat-new-name" class="input" type="text" autocomplete="off" maxlength="60" placeholder="e.g. Lead management">
+          </div>
+          <button type="submit" class="btn btn-strong" id="feat-new-go">Add feature</button>
+        </form>
+        <p class="form-error" id="feat-list-error" role="alert" hidden></p>
+        <p class="empty-inline feat-empty" id="feat-empty" hidden>No features yet. A feature is a module of the app, such as Lead management, with one or more PRDs.</p>
+        <ul class="feat-list" id="feat-list" aria-label="Features"></ul>
+      </div>
+
+      <!-- Step 2: one feature, its PRDs and the run -->
+      <div class="dlg-body feat-step" id="feat-feature-step" hidden>
+        <form class="feat-rename" id="feat-rename" novalidate>
+          <div class="field">
+            <label for="feat-name">Feature name</label>
+            <input id="feat-name" class="input" type="text" autocomplete="off" maxlength="60">
+          </div>
+          <button type="submit" class="btn btn-ghost" id="feat-rename-go" hidden>Save name</button>
+          <button type="button" class="btn btn-ghost btn-danger-text" id="feat-delete">Delete feature</button>
+        </form>
+
+        <section class="feat-prds" aria-labelledby="feat-prds-title">
+          <div class="prd-review-bar">
+            <h3 class="prd-flow-title" id="feat-prds-title">PRDs <span class="filter-count" id="feat-prd-count"></span></h3>
+            <div class="prd-select" id="feat-prd-select">
+              <button type="button" class="btn btn-small btn-ghost" id="feat-prd-all">Select all</button>
+              <button type="button" class="btn btn-small btn-ghost" id="feat-prd-none">Clear</button>
+            </div>
+          </div>
+          <p class="empty-inline" id="feat-prd-empty" hidden>No PRDs yet. Add the first one below.</p>
+          <ul class="prd-list" id="feat-prd-list" aria-label="PRDs of this feature"></ul>
+        </section>
+
+        <details class="feat-add" id="feat-add">
+          <summary>Add a PRD</summary>
+          <form class="feat-add-form" id="feat-add-form" novalidate>
+            <div class="field">
+              <label for="feat-prd-title">PRD title</label>
+              <input id="feat-prd-title" class="input" type="text" autocomplete="off" maxlength="120" placeholder="e.g. Lead assignment v2">
+            </div>
+            <div class="field">
+              <div class="composer-head">
+                <label for="feat-prd-text">PRD text</label>
+                <label class="btn btn-small btn-ghost btn-link prd-file">
+                  <input type="file" id="feat-prd-file" accept=".txt,.md,.markdown,text/plain,text/markdown" class="sr-only">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg>Choose a .txt or .md file
+                </label>
+              </div>
+              <textarea id="feat-prd-text" class="input textarea" rows="7" spellcheck="false" placeholder="Paste the whole PRD: its flows, business rules, roles and acceptance criteria."></textarea>
+            </div>
+            <div class="feat-add-row">
+              <div class="prd-tip">
+                <strong>Confluence page, PDF or Word file?</strong>
+                <span>In Claude Code, run <code id="feat-command">/devcrew:qa-from-prd &lt;app-id&gt; --feature &lt;feature-id&gt; &lt;link or file&gt;</code>. It adds the PRD to this feature.</span>
+              </div>
+              <button type="submit" class="btn btn-strong" id="feat-add-go">Add PRD</button>
+            </div>
+          </form>
+        </details>
+
+        <div class="feat-run" id="feat-run" role="status">
+          <span class="spinner" aria-hidden="true" id="feat-run-spinner" hidden></span>
+          <p class="feat-run-text" id="feat-run-text"></p>
+        </div>
+        <p class="form-error" id="feat-error" role="alert" hidden></p>
+      </div>
+
+      <!-- Step 3: review the draft cases -->
+      <div class="dlg-body feat-step" id="feat-review-step" hidden>
+        <div class="prd-review-bar">
+          <p class="prd-source" id="feat-source"></p>
+          <div class="prd-select">
+            <button type="button" class="btn btn-small btn-ghost" id="feat-all">Select all new</button>
+            <button type="button" class="btn btn-small btn-ghost" id="feat-none">Clear</button>
+          </div>
+        </div>
+        <div class="tag-filter feat-filter" id="feat-filter" role="group" aria-label="Show cases of a perspective"></div>
+        <div class="prd-groups" id="feat-groups"></div>
+      </div>
+
+      <div class="dlg-foot">
+        <button type="button" class="btn btn-ghost btn-danger-text" id="feat-discard" hidden>Discard</button>
+        <span class="dlg-foot-gap"></span>
+        <button type="button" class="btn btn-ghost" data-close>Close</button>
+        <button type="button" class="btn btn-primary" id="feat-generate" hidden>Write test cases</button>
+        <button type="button" class="btn btn-primary" id="feat-review" hidden>Review test cases</button>
+        <button type="button" class="btn btn-primary" id="feat-accept" hidden>Add cases</button>
       </div>
     </div>
   </dialog>

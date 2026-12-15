@@ -41,6 +41,8 @@ class ToolkitTest extends TestCase
             'plugin/settings.local.json' => '{"personal": true}',
             'plugin/.mcp.json' => '{}',
             'node_modules/leftover/index.js' => '//',
+            'editions/qa-crew/.claude-plugin/plugin.json' => '{"name": "qa-crew"}',
+            'editions.js' => '// builds editions/',
             'docs/ONBOARDING.md' => "Intro\n# Claude Code onboarding\n",
         ];
         foreach ($files as $path => $content) {
@@ -110,6 +112,9 @@ class ToolkitTest extends TestCase
         $this->assertContains('ai-dev-toolkit/docs/ONBOARDING.md', $entries);
         $this->assertNotContains('ai-dev-toolkit/plugin/settings.local.json', $entries);
         $this->assertEmpty($entries->filter(fn (string $entry) => str_contains($entry, 'node_modules')));
+        // The installer builds qa-crew and pm-crew from plugin/, so only the build script is packed.
+        $this->assertContains('ai-dev-toolkit/editions.js', $entries);
+        $this->assertEmpty($entries->filter(fn (string $entry) => str_contains($entry, 'ai-dev-toolkit/editions/')));
     }
 
     public function test_missing_toolkit_folder_shows_a_note_and_no_download(): void

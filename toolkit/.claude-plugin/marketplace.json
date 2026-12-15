@@ -7,6 +7,16 @@
       "name": "devcrew",
       "source": "./plugin",
       "description": "AI dev crew: /fix, /feature and /task route work through plan, build, QA, regression and review agents, with team rules, safety hooks and a live 3D office."
+    },
+    {
+      "name": "qa-crew",
+      "source": "./editions/qa-crew",
+      "description": "For QA engineers: test cases in plain English (or from a PRD), test cycles in real browsers and reports on the QA page, and PRD checks. Built from devcrew by install.js."
+    },
+    {
+      "name": "pm-crew",
+      "source": "./editions/pm-crew",
+      "description": "For PMs and BAs: PRD and Jira epic checks with a readiness score and questions for the PM. Built from devcrew by install.js."
     }
   ]
 }

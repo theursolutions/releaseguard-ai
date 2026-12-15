@@ -321,10 +321,18 @@ function cleanPrdSource(input = {}) {
   return { title, url, kind: ['confluence', 'file', 'text'].includes(input.kind) ? input.kind : 'text' };
 }
 
-/** A case added from a PRD keeps its source and flow, so a failure can be traced back to the requirement. */
+/**
+ * A case added from a PRD keeps its source and flow, so a failure can be traced back to the requirement. Cases
+ * written for a feature also keep the feature's name and, when they come from several PRDs, every PRD title.
+ */
 function cleanCaseSource(input) {
   if (!input || typeof input !== 'object') return null;
-  return { ...cleanPrdSource(input), flow: oneLine(input.flow, 80) || null };
+  const source = { ...cleanPrdSource(input), flow: oneLine(input.flow, 80) || null };
+  const feature = oneLine(input.feature, 60);
+  if (feature) source.feature = feature;
+  const prds = Array.isArray(input.prds) ? [...new Set(input.prds.map((title) => oneLine(title, 120)).filter(Boolean))].slice(0, 20) : [];
+  if (prds.length > 1) source.prds = prds;
+  return source;
 }
 
 function newCase(caseText, tags, source = null) {

@@ -81,6 +81,7 @@ export function createSetup(ctx) {
     runParallel: $('run-parallel'),
     runLearnParallel: $('run-learn-parallel'),
     runFastLearn: $('run-fast-learn'),
+    runShowBrowsers: $('run-show-browsers'),
     runSmoke: $('run-smoke'),
     runPerf: $('run-perf'),
     readiness: $('readiness'),
@@ -724,10 +725,22 @@ export function createSetup(ctx) {
     return h('li', { class: 'case', dataset: { id: item.id, status } }, statusIcon(status), main, h('div', { class: 'case-actions' }, edit, relearn, del));
   }
 
-  /** "From PRD: <title> · <flow>", linked when the PRD has a link, so a case traces back to its requirement. */
+  /**
+   * "From PRD: <title> · <flow>", linked when the PRD has a link, so a case traces back to its requirement.
+   * Cases written for a feature start with the feature, and cross-PRD cases name every PRD.
+   */
   function caseSource(source) {
     const name = source.url ? h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer' }, source.title) : h('span', {}, source.title);
-    return h('p', { class: 'case-source' }, 'From PRD: ', name, source.flow ? ` · ${source.flow}` : '');
+    const others = Array.isArray(source.prds) ? source.prds.filter((title) => title !== source.title) : [];
+    return h(
+      'p',
+      { class: 'case-source' },
+      source.feature ? `Feature: ${source.feature} · ` : '',
+      others.length ? 'From PRDs: ' : 'From PRD: ',
+      name,
+      others.length ? `, ${others.join(', ')}` : '',
+      source.flow ? ` · ${source.flow}` : '',
+    );
   }
 
   function iconButton(name, label, title, onClick) {
@@ -848,6 +861,7 @@ export function createSetup(ctx) {
       parallel: selectedParallel(),
       learnParallel: selectedLearnParallel(),
       fastLearn: els.runFastLearn.checked,
+      showBrowsers: els.runShowBrowsers.checked,
       smoke: els.runSmoke.checked,
       performance: els.runPerf.checked,
     });
@@ -884,6 +898,7 @@ export function createSetup(ctx) {
     const learnParallel = Number.isInteger(prefs.learnParallel) && prefs.learnParallel >= 1 && prefs.learnParallel <= 6 ? prefs.learnParallel : 4;
     els.runLearnParallel.querySelector(`#learn-${learnParallel}`).checked = true;
     els.runFastLearn.checked = prefs.fastLearn !== false;
+    els.runShowBrowsers.checked = prefs.showBrowsers === true;
     els.runSmoke.checked = prefs.smoke !== false;
     els.runPerf.checked = prefs.performance !== false;
   }
@@ -971,6 +986,13 @@ export function createSetup(ctx) {
     });
   }
 
+  // Visible windows: start with one browser at a time, so the windows don't cover each other.
+  els.runShowBrowsers.addEventListener('change', () => {
+    if (els.runShowBrowsers.checked) els.runParallel.querySelector('#par-1').checked = true;
+    saveRunPrefs();
+    renderRunForm();
+  });
+
   els.btnRun.addEventListener('click', async () => {
     const plan = runPlan();
     if (!plan.env || busyRun) return;
@@ -983,6 +1005,7 @@ export function createSetup(ctx) {
       learnModel: els.runFastLearn.checked ? 'fast' : 'default',
       smoke: els.runSmoke.checked,
       performance: els.runPerf.checked,
+      headed: els.runShowBrowsers.checked,
     };
     if (plan.tag) options.tags = [plan.tag];
     saveRunPrefs();
